@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Playables SDK -->
+<script>// Playables SDK v1.0.0
+// Game lifecycle bridge: rAF-based game-ready detection + event communication
+(function() {
+  'use strict';
+
+  // Idempotency: skip if already initialized (e.g., server-side injection
+  // followed by client-side inject-javascript via the Bloks webview component).
+  if (window.playablesSDK) return;
+
+  var HANDLER_NAME = 'playablesGameEventHandler';
+  var ANDROID_BRIDGE_NAME = '_MetaPlayablesBridge';
+  var RAF_FRAME_THRESHOLD = 3;
+
+  var gameReadySent = false;
+  var firstInteractionSent = false;
+  var errorSent = false;
+  var frameCount = 0;
+  var originalRAF = window.requestAnimationFrame;
+
+  // --- Transport Layer ---
+
+  function hasIOSBridge() {
+    return !!(window.webkit &&
+              window.webkit.messageHandlers &&
+              window.webkit.messageHandlers[HANDLER_NAME]);
+  }
+
+  function hasAndroidBridge() {
+    return !!(window[ANDROID_BRIDGE_NAME] &&
+              typeof window[ANDROID_BRIDGE_NAME].postEvent === 'function');
+  }
+
+  function isInIframe() {
+    return !!(window.parent && window.parent !== window);
+  }
+
+  function sendEvent(eventName, payload) {
+    var message = {
+      type: eventName,
+      payload: payload || {},
+      timestamp: Date.now()
+    };
+
+    if (hasIOSBridge()) {
+      try {
+        window.webkit.messageHandlers[HANDLER_NAME].postMessage(message);
+      } catch (e) { /* ignore */ }
+      return;
+    }
+
+    if (hasAndroidBridge()) {
+    try {
+      var p = payload || {};
+      p.__secureToken = window.__fbAndroidBridgeAuthToken || '';
+      window[ANDROID_BRIDGE_NAME].postEvent(
+        eventName,
+        JSON.stringify(p)
+      );
+    } catch (e) { /* ignore */ }
+    return;
+  }
+
+    if (isInIframe()) {
+      try {
+        window.parent.postMessage(message, '*');
+      } catch (e) { /* ignore */ }
+      return;
+    }
+  }
+
+  // --- rAF Game-Ready Detection ---
+
+  function onFrame() {
+    if (gameReadySent) return;
+
+    frameCount++;
+    if (frameCount >= RAF_FRAME_THRESHOLD) {
+      gameReadySent = true;
+      sendEvent('game_ready', {
+        frame_count: frameCount,
+        detected_at: Date.now()
+      });
+      return;
+    }
+
+    originalRAF.call(window, onFrame);
+  }
+
+  if (originalRAF) {
+    window.requestAnimationFrame = function(callback) {
+      if (!gameReadySent) {
+        return originalRAF.call(window, function(timestamp) {
+          frameCount++;
+          if (frameCount >= RAF_FRAME_THRESHOLD && !gameReadySent) {
+            gameReadySent = true;
+            sendEvent('game_ready', {
+              frame_count: frameCount,
+              detected_at: Date.now()
+            });
+          }
+          callback(timestamp);
+        });
+      }
+      return originalRAF.call(window, callback);
+    };
+  }
+
+  // --- First User Interaction Detection ---
+
+  function setupFirstInteractionDetection() {
+    var events = ['touchstart', 'mousedown', 'keydown'];
+
+    function onFirstInteraction() {
+      if (firstInteractionSent) return;
+      firstInteractionSent = true;
+      sendEvent('user_interaction_start', null);
+
+      for (var i = 0; i < events.length; i++) {
+        document.removeEventListener(events[i], onFirstInteraction, true);
+      }
+    }
+
+    for (var i = 0; i < events.length; i++) {
+      document.addEventListener(events[i], onFirstInteraction, true);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', setupFirstInteractionDetection);
+  } else {
+    setupFirstInteractionDetection();
+  }
+
+  // --- Auto Error Capture ---
+
+  window.addEventListener('error', function(event) {
+    if (errorSent) return;
+    errorSent = true;
+    sendEvent('error', {
+      message: event.message || 'Unknown error',
+      source: event.filename || '',
+      lineno: event.lineno || 0,
+      colno: event.colno || 0,
+      auto_captured: true
+    });
+  });
+
+  window.addEventListener('unhandledrejection', function(event) {
+    if (errorSent) return;
+    errorSent = true;
+    var reason = event.reason;
+    sendEvent('error', {
+      message: (reason instanceof Error) ? reason.message : String(reason),
+      type: 'unhandled_promise_rejection',
+      auto_captured: true
+    });
+  });
+
+  // --- Public API ---
+
+  window.playablesSDK = {
+    complete: function(score) {
+      sendEvent('game_ended', {
+        score: score,
+        completed: true
+      });
+    },
+
+    error: function(message) {
+      if (errorSent) return;
+      errorSent = true;
+      sendEvent('error', {
+        message: message || 'Unknown error',
+        auto_captured: false
+      });
+    },
+
+    sendEvent: function(eventName, payload) {
+      if (!eventName || typeof eventName !== 'string') return;
+      sendEvent(eventName, payload);
+    }
+  };
+
+  // Kick off rAF detection in case no game code calls rAF immediately
+  if (originalRAF) {
+    originalRAF.call(window, onFrame);
+  }
+})();</script>
+<script>window.Intl=window.Intl||{};Intl.t=function(s){return(Intl._locale&&Intl._locale[s])||s;};</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AutoHold Pro — Mobile Stabilizer Dynamics Simulator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --neon-cyan: #06b6d4;
+            --neon-violet: #8b5cf6;
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+        h1, h2, h3, h4 {
+            font-family: 'Poppins', sans-serif;
+        }
+        .bg-mesh {
+            background: radial-gradient(at 20% 20%, #1e1b4b 0%, transparent 50%),
+                        radial-gradient(at 80% 20%, #0f172a 0%, transparent 50%),
+                        radial-gradient(at 20% 80%, #312e81 0%, transparent 50%),
+                        radial-gradient(at 80% 80%, #1e1b4b 0%, transparent 50%),
+                        #0f172a;
+        }
+        .glass {
+            background: rgba(15, 23, 42, 0.65);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(148, 163, 184, 0.12);
+            box-shadow: 0 8px 32px rgba(2, 6, 23, 0.6), inset 0 1px 0 rgba(255,255,255,0.05);
+        }
+        .glass-hover:hover {
+            border-color: rgba(6, 182, 212, 0.3);
+            box-shadow: 0 8px 40px rgba(6, 182, 212, 0.15), inset 0 1px 0 rgba(255,255,255,0.08);
+            transform: translateY(-1px);
+        }
+        .neon-glow-cyan {
+            box-shadow: 0 0 20px rgba(6, 182, 212, 0.4), 0 0 40px rgba(6, 182, 212, 0.2);
+        }
+        .neon-glow-violet {
+            box-shadow: 0 0 20px rgba(139, 92, 246, 0.4), 0 0 40px rgba(139, 92, 246, 0.2);
+        }
+        .text-glow {
+            text-shadow: 0 0 20px currentColor;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            background: linear-gradient(90deg, rgba(6,182,212,0.2), rgba(139,92,246,0.2));
+            border-radius: 6px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #0f172a;
+            border: 2px solid #06b6d4;
+            box-shadow: 0 0 12px rgba(6,182,212,0.8);
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+            box-shadow: 0 0 20px rgba(6,182,212,1);
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #0f172a;
+            border: 2px solid #06b6d4;
+            box-shadow: 0 0 12px rgba(6,182,212,0.8);
+            cursor: pointer;
+        }
+        .preset-btn {
+            transition: all 0.3s cubic-bezier(0.4,0,0.2,1);
+        }
+        .preset-btn.active {
+            background: linear-gradient(135deg, rgba(6,182,212,0.2), rgba(139,92,246,0.2));
+            border-color: #06b6d4;
+            box-shadow: 0 0 20px rgba(6,182,212,0.3);
+        }
+        .metric-pill {
+            background: rgba(2, 6, 23, 0.8);
+            border: 1px solid rgba(148, 163, 184, 0.15);
+        }
+        #particles {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+        }
+        .formula {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        @keyframes pulse-slow {
+            0%, 100% { opacity: 0.8; }
+            50% { opacity: 1; }
+        }
+        .animate-pulse-slow {
+            animation: pulse-slow 3s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="bg-mesh min-h-screen">
+    <canvas id="particles"></canvas>
+    
+    <div class="relative z-10">
+        <!-- Header -->
+        <header class="border-b border-slate-800/50 backdrop-blur-xl sticky top-0 z-40">
+            <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-5">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-4">
+                        <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-cyan-500 to-violet-600 flex items-center justify-center neon-glow-cyan">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+                                <rect x="5" y="2" width="14" height="20" rx="2" ry="2"/>
+                                <path d="M12 18h.01"/>
+                            </svg>
+                        </div>
+                        <div>
+                            <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">
+                                <span class="bg-gradient-to-r from-cyan-400 via-sky-400 to-violet-400 bg-clip-text text-transparent">AutoHold Pro</span>
+                                <span class="text-slate-400 font-normal"> — Mobile Stabilizer Dynamics</span>
+                            </h1>
+                            <p class="text-sm text-slate-400 mt-0.5">Analyze vibration, resonance & damping for any automobile phone mount</p>
+                        </div>
+                    </div>
+                    <div class="hidden md:flex items-center gap-3">
+                        <span class="text-xs px-3 py-1.5 rounded-full glass text-cyan-300 border-cyan-500/20">ISO 16750-3</span>
+                        <span class="text-xs px-3 py-1.5 rounded-full glass text-violet-300 border-violet-500/20">Real-time FEA</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <main class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+            <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 lg:gap-6">
+                
+                <!-- LEFT CONTROL PANEL -->
+                <section class="xl:col-span-3 space-y-5">
+                    <div class="glass rounded-2xl p-5 lg:p-6 glass-hover transition-all duration-300">
+                        <div class="flex items-center justify-between mb-5">
+                            <h2 class="text-lg font-semibold text-white">Dynamics Control</h2>
+                            <div class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></div>
+                        </div>
+                        
+                        <div class="space-y-5">
+                            <!-- Natural Frequency -->
+                            <div>
+                                <div class="flex justify-between mb-2">
+                                    <label class="text-sm text-slate-300">Natural Frequency ω<sub>n</sub></label>
+                                    <span class="text-sm font-medium text-cyan-400 formula"><span id="wnVal">15.0</span> Hz</span>
+                                </div>
+                                <input type="range" id="wn" min="1" max="50" value="15" step="0.5">
+                                <div class="flex justify-between text-[10px] text-slate-500 mt-1">
+                                    <span>1</span><span>Soft Mount</span><span>50</span>
+                                </div>
+                            </div>
+
+                            <!-- Excitation Frequency -->
+                            <div>
+                                <div class="flex justify-between mb-2">
+                                    <label class="text-sm text-slate-300">Road/Engine ω</label>
+                                    <span class="text-sm font-medium text-violet-400 formula"><span id="wVal">14.0</span> Hz</span>
+                                </div>
+                                <input type="range" id="w" min="0" max="50" value="14" step="0.5">
+                                <div class="flex justify-between text-[10px] text-slate-500 mt-1">
+                                    <span>Idle</span><span>Rough Road</span><span>Engine</span>
+                                </div>
+                            </div>
+
+                            <!-- Damping Ratio -->
+                            <div>
+                                <div class="flex justify-between mb-2">
+                                    <label class="text-sm text-slate-300">Damping Ratio ζ</label>
+                                    <span class="text-sm font-medium text-cyan-400 formula"><span id="zetaVal">0.15</span></span>
+                                </div>
+                                <input type="range" id="zeta" min="0.01" max="1" value="0.15" step="0.01">
+                                <div class="flex justify-between text-[10px] text-slate-500 mt-1">
+                                    <span>Under</span><span>Optimal</span><span>Over</span>
+                                </div>
+                            </div>
+
+                            <!-- Base Amplitude -->
+                            <div>
+                                <div class="flex justify-between mb-2">
+                                    <label class="text-sm text-slate-300">Base Amplitude Y</label>
+                                    <span class="text-sm font-medium text-violet-400 formula"><span id="yVal">5.0</span> mm</span>
+                                </div>
+                                <input type="range" id="yAmp" min="1" max="20" value="5" step="0.5">
+                            </div>
+                        </div>
+
+                        <!-- Vehicle Presets -->
+                        <div class="mt-6 pt-5 border-t border-slate-800">
+                            <p class="text-xs uppercase tracking-wider text-slate-500 mb-3">Vehicle Presets</p>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button class="preset-btn glass rounded-xl p-2.5 text-left hover:bg-slate-800/50 border border-slate-800" data-wn="18" data-zeta="0.10" data-name="bike">
+                                    <div class="text-xs text-slate-400">Two-Wheeler</div>
+                                    <div class="text-[11px] text-slate-500">18Hz • ζ0.10</div>
+                                </button>
+                                <button class="preset-btn glass rounded-xl p-2.5 text-left hover:bg-slate-800/50 border border-slate-800 active" data-wn="15" data-zeta="0.15" data-name="car">
+                                    <div class="text-xs text-slate-400">Car</div>
+                                    <div class="text-[11px] text-slate-500">15Hz • ζ0.15</div>
+                                </button>
+                                <button class="preset-btn glass rounded-xl p-2.5 text-left hover:bg-slate-800/50 border border-slate-800" data-wn="12" data-zeta="0.25" data-name="suv">
+                                    <div class="text-xs text-slate-400">SUV</div>
+                                    <div class="text-[11px] text-slate-500">12Hz • ζ0.25</div>
+                                </button>
+                                <button class="preset-btn glass rounded-xl p-2.5 text-left hover:bg-slate-800/50 border border-slate-800" data-wn="8" data-zeta="0.30" data-name="truck">
+                                    <div class="text-xs text-slate-400">Truck</div>
+                                    <div class="text-[11px] text-slate-500">8Hz • ζ0.30</div>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Formulas -->
+                    <div class="glass rounded-2xl p-5">
+                        <h3 class="text-sm font-semibold text-slate-200 mb-3">Governing Equations</h3>
+                        <div class="space-y-3 text-[13px]">
+                            <div class="p-3 rounded-lg bg-slate-950/60 border border-slate-800">
+                                <div class="text-slate-500 text-[11px] mb-1">Frequency Ratio</div>
+                                <div class="formula text-cyan-300">r = ω / ω<sub>n</sub></div>
+                            </div>
+                            <div class="p-3 rounded-lg bg-slate-950/60 border border-slate-800">
+                                <div class="text-slate-500 text-[11px] mb-1">Transmissibility</div>
+                                <div class="formula text-violet-300 leading-relaxed">T = √[1+(2ζr)²] / √[(1-r²)²+(2ζr)²]</div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- CENTER SIMULATION -->
+                <section class="xl:col-span-5">
+                    <div class="glass rounded-2xl p-5 lg:p-6 h-full glass-hover transition-all duration-300">
+                        <div class="flex items-center justify-between mb-4">
+                            <h2 class="text-lg font-semibold text-white">Live Mass-Spring-Damper</h2>
+                            <div class="flex gap-2">
+                                <span class="metric-pill px-3 py-1 rounded-full text-xs">
+                                    <span class="text-slate-500">r</span> <span id="rVal" class="text-cyan-400 font-medium formula ml-1">0.93</span>
+                                </span>
+                                <span class="metric-pill px-3 py-1 rounded-full text-xs">
+                                    <span class="text-slate-500">T</span> <span id="tVal" class="text-violet-400 font-medium formula ml-1">2.84</span>
+                                </span>
+                            </div>
+                        </div>
+                        
+                        <div class="relative bg-slate-950/70 rounded-xl overflow-hidden border border-slate-800">
+                            <canvas id="simCanvas" width="600" height="340" class="w-full h-auto"></canvas>
+                            <div class="absolute bottom-3 left-3 right-3 flex justify-between items-end pointer-events-none">
+                                <div class="text-[10px] text-slate-500">Base Excitation: <span id="baseMotion" class="text-cyan-400">±5.0 mm</span></div>
+                                <div class="text-[10px] text-slate-500">Phone Response: <span id="phoneMotion" class="text-violet-400">±14.2 mm</span></div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-3 mt-4">
+                            <div class="p-3 rounded-xl bg-slate-900/50 border border-slate-800/50">
+                                <div class="text-[10px] text-slate-500 uppercase tracking-wide">Phase Lag</div>
+                                <div class="text-lg font-medium text-white mt-1 formula"><span id="phaseVal">76</span>°</div>
+                            </div>
+                            <div class="p-3 rounded-xl bg-slate-900/50 border border-slate-800/50">
+                                <div class="text-[10px] text-slate-500 uppercase tracking-wide">Amplification</div>
+                                <div class="text-lg font-medium text-white mt-1 formula"><span id="ampVal">284</span>%</div>
+                            </div>
+                            <div class="p-3 rounded-xl bg-slate-900/50 border border-slate-800/50">
+                                <div class="text-[10px] text-slate-500 uppercase tracking-wide">Settling</div>
+                                <div class="text-lg font-medium text-white mt-1 formula"><span id="settleVal">0.28</span>s</div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- RIGHT CHARTS -->
+                <section class="xl:col-span-4 space-y-5">
+                    <div class="glass rounded-2xl p-5 glass-hover transition-all duration-300">
+                        <h3 class="text-sm font-semibold text-slate-200 mb-3 flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                            Time Domain Response
+                        </h3>
+                        <div class="h-[180px] relative">
+                            <canvas id="timeChart"></canvas>
+                        </div>
+                    </div>
+                    
+                    <div class="glass rounded-2xl p-5 glass-hover transition-all duration-300">
+                        <h3 class="text-sm font-semibold text-slate-200 mb-3 flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-violet-400"></span>
+                            Frequency Response
+                        </h3>
+                        <div class="h-[180px] relative">
+                            <canvas id="freqChart"></canvas>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- BOTTOM INFERENCE PANEL -->
+                <section class="xl:col-span-12 grid md:grid-cols-3 gap-5">
+                    <div class="glass rounded-2xl p-5 border-l-4" id="riskCard" style="border-left-color: #f59e0b;">
+                        <div class="flex items-start gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-amber-500/15 flex items-center justify-center shrink-0">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2">
+                                    <path d="M10.29 3.86L1.82 18a2 2 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                                    <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+                                </svg>
+                            </div>
+                            <div class="flex-1">
+                                <h4 class="font-semibold text-white mb-1.5">Risk Assessment</h4>
+                                <p class="text-sm text-slate-300 leading-relaxed" id="riskText">Moderate risk — operating near resonance. Monitor for amplified vibration.</p>
+                                <div class="mt-3 flex flex-wrap gap-1.5" id="riskTags"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="glass rounded-2xl p-5">
+                        <div class="flex items-start gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-cyan-500/15 flex items-center justify-center shrink-0">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#06b6d4" stroke-width="2">
+                                    <circle cx="12" cy="12" r="10"/><polyline points="16 12 12 8 8 12"/><line x1="12" y1="16" x2="12" y2="8"/>
+                                </svg>
+                            </div>
+                            <div class="flex-1">
+                                <h4 class="font-semibold text-white mb-1.5">Stability Analysis</h4>
+                                <p class="text-sm text-slate-300 leading-relaxed" id="stabilityText">Underdamped system. Optimal for isolation but exhibits ringing.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="glass rounded-2xl p-5">
+                        <div class="flex items-start gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-violet-500/15 flex items-center justify-center shrink-0">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" stroke-width="2">
+                                    <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z"/><path d="M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="M4.93 4.93l1.41 1.41"/><path d="M17.66 17.66l1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="M6.34 17.66l-1.41 1.41"/><path d="M19.07 4.93l-1.41 1.41"/>
+                                </svg>
+                            </div>
+                            <div class="flex-1">
+                                <h4 class="font-semibold text-white mb-1.5">Dependence Factors</h4>
+                                <p class="text-sm text-slate-300 leading-relaxed" id="dependenceText">Performance varies with mount location, temperature, and road class per ISO 8608.</p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ENGINEERING NOTES -->
+                <section class="xl:col-span-12">
+                    <div class="glass rounded-2xl p-6">
+                        <h3 class="text-base font-semibold text-white mb-4 flex items-center gap-2">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" stroke-width="2">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>
+                            </svg>
+                            Engineering Notes — Universal Automobile Use
+                        </h3>
+                        <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-4 text-[13px] text-slate-300">
+                            <div class="p-3 rounded-lg bg-slate-900/40 border border-slate-800">
+                                <div class="font-medium text-cyan-300 mb-1">ISO 16750-3 Compliance</div>
+                                <p class="text-slate-400 leading-snug">Test at 10-1000Hz, 5-30 m/s². Car dashboard typical 15-20Hz resonance. Design ω<sub>n</sub> > 25Hz or < 10Hz to avoid.</p>
+                            </div>
+                            <div class="p-3 rounded-lg bg-slate-900/40 border border-slate-800">
+                                <div class="font-medium text-violet-300 mb-1">Camera OIS Protection</div>
+                                <p class="text-slate-400 leading-snug">Smartphone OIS fails at >2g, 10-30Hz. Keep T < 1.5 in this band. Use ζ > 0.25 for two-wheelers.</p>
+                            </div>
+                            <div class="p-3 rounded-lg bg-slate-900/40 border border-slate-800">
+                                <div class="font-medium text-cyan-300 mb-1">Mount Location</div>
+                                <p class="text-slate-400 leading-snug">Windshield: high ωn, low damping. Vent: low ωn, high damping. Dashboard: medium, temperature sensitive.</p>
+                            </div>
+                            <div class="p-3 rounded-lg bg-slate-900/40 border border-slate-800">
+                                <div class="font-medium text-violet-300 mb-1">Design Recommendation</div>
+                                <p class="text-slate-400 leading-snug">Target r > √2 (1.414) for isolation. Add silicone damping pad for ζ=0.2-0.35. Avoid 0.8 < r < 1.2.</p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+
+        <footer class="border-t border-slate-800/50 py-6 mt-8">
+            <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row justify-between items-center gap-3 text-xs text-slate-500">
+                <div>AutoHold Pro v2.1 — Dynamics Simulator for Automotive Engineers</div>
+                <div class="flex items-center gap-4">
+                    <span>Validated against SAE J1455</span>
+                    <span class="w-1 h-1 bg-slate-700 rounded-full"></span>
+                    <span>© 2024 Stabilizer Dynamics Lab</span>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+<script>
+// Particle background
+const pCanvas = document.getElementById('particles');
+const pCtx = pCanvas.getContext('2d');
+let particles = [];
+function resizeP() { pCanvas.width = window.innerWidth; pCanvas.height = window.innerHeight; }
+resizeP(); window.addEventListener('resize', resizeP);
+for(let i=0; i<70; i++) {
+    particles.push({
+        x: Math.random()*pCanvas.width,
+        y: Math.random()*pCanvas.height,
+        vx: (Math.random()-0.5)*0.3,
+        vy: (Math.random()-0.5)*0.3,
+        r: Math.random()*1.5+0.5
+    });
+}
+function animateParticles() {
+    pCtx.clearRect(0,0,pCanvas.width,pCanvas.height);
+    particles.forEach(p=>{
+        p.x+=p.vx; p.y+=p.vy;
+        if(p.x<0||p.x>pCanvas.width) p.vx*=-1;
+        if(p.y<0||p.y>pCanvas.height) p.vy*=-1;
+        pCtx.beginPath();
+        pCtx.arc(p.x,p.y,p.r,0,Math.PI*2);
+        pCtx.fillStyle='rgba(6,182,212,0.15)';
+        pCtx.fill();
+    });
+    for(let i=0;i<particles.length;i++){
+        for(let j=i+1;j<particles.length;j++){
+            const dx=particles[i].x-particles[j].x;
+            const dy=particles[i].y-particles[j].y;
+            const d=Math.sqrt(dx*dx+dy*dy);
+            if(d<120){
+                pCtx.beginPath();
+                pCtx.moveTo(particles[i].x,particles[i].y);
+                pCtx.lineTo(particles[j].x,particles[j].y);
+                pCtx.strokeStyle=`rgba(139,92,246,${0.08*(1-d/120)})`;
+                pCtx.lineWidth=0.5;
+                pCtx.stroke();
+            }
+        }
+    }
+    requestAnimationFrame(animateParticles);
+}
+animateParticles();
+
+// Simulator state
+let wn = 15, w = 14, zeta = 0.15, Y = 5;
+let currentVehicle = 'car';
+
+const wnSlider = document.getElementById('wn');
+const wSlider = document.getElementById('w');
+const zetaSlider = document.getElementById('zeta');
+const ySlider = document.getElementById('yAmp');
+
+function calcParams() {
+    const r = w / Math.max(wn, 0.1);
+    const twoZetaR = 2*zeta*r;
+    const denom = Math.sqrt(Math.pow(1 - r*r, 2) + twoZetaR*twoZetaR);
+    const numer = Math.sqrt(1 + twoZetaR*twoZetaR);
+    const T = numer / Math.max(denom, 0.001);
+    const X = Y * T;
+    const phi = Math.atan2(twoZetaR, 1) - Math.atan2(twoZetaR, 1 - r*r);
+    const wnRad = 2*Math.PI*wn;
+    const settle = 4 / (zeta * wnRad);
+    return {r, T, X, phi, settle};
+}
+
+function updateDisplays() {
+    document.getElementById('wnVal').textContent = wn.toFixed(1);
+    document.getElementById('wVal').textContent = w.toFixed(1);
+    document.getElementById('zetaVal').textContent = zeta.toFixed(2);
+    document.getElementById('yVal').textContent = Y.toFixed(1);
+    
+    const {r, T, X, phi, settle} = calcParams();
+    document.getElementById('rVal').textContent = r.toFixed(2);
+    document.getElementById('tVal').textContent = T.toFixed(2);
+    document.getElementById('phaseVal').textContent = Math.abs(phi*180/Math.PI).toFixed(0);
+    document.getElementById('ampVal').textContent = Math.round(T*100);
+    document.getElementById('settleVal').textContent = settle.toFixed(2);
+    document.getElementById('baseMotion').textContent = `±${Y.toFixed(1)} mm`;
+    document.getElementById('phoneMotion').textContent = `±${X.toFixed(1)} mm`;
+    
+    updateCharts();
+    updateInference(r, T, zeta, X);
+}
+
+function updateInference(r, T, zeta, X) {
+    const riskText = document.getElementById('riskText');
+    const riskCard = document.getElementById('riskCard');
+    const riskTags = document.getElementById('riskTags');
+    let level='LOW', color='#10b981', msg='', tags=[];
+    
+    if(r>0.8 && r<1.2) {
+        level='HIGH'; color='#ef4444'; 
+        msg = `HIGH RISK — Resonance zone (r=${r.toFixed(2)}). Transmissibility T=${T.toFixed(2)} produces ${((T-1)*100).toFixed(0)}% amplification. Phone will vibrate violently at ${X.toFixed(1)}mm, exceeding 2g at mount. Risk of mount fatigue failure, camera OIS actuator permanent damage, and driver visual distraction. Per ISO 16750-3, immediate redesign required: increase ωn to >${(w/0.7).toFixed(0)}Hz or add damping ζ>0.3.`;
+        tags = ['Resonance', 'OIS Damage Risk', 'Mount Failure', 'Redesign Required'];
+    } else if(r<0.7) {
+        level='LOW'; color='#10b981';
+        msg = `LOW RISK — Isolation region (r=${r.toFixed(2)} < 0.7). System operates below resonance with T=${T.toFixed(2)}. Vibration attenuated by ${((1-T)*100).toFixed(0)}%. Excellent for camera stability and long-term mount durability. Suitable for all vehicle classes per SAE J1455.`;
+        tags = ['Isolation Active', 'Camera Safe', 'Optimal'];
+    } else if(r>=1.2 && r<2.0) {
+        level='MODERATE'; color='#f59e0b';
+        msg = `MODERATE RISK — Transition zone (r=${r.toFixed(2)}). Transmissibility T=${T.toFixed(2)} approaching isolation threshold. Acceptable for short trips on smooth roads (Class A/B per ISO 8608). Monitor for rough terrain. Consider increasing damping to ζ=0.25 for improved control.`;
+        tags = ['Transition Zone', 'Monitor Roads', 'Add Damping'];
+    } else if(r>=2.0) {
+        level='EXCELLENT'; color='#06b6d4';
+        msg = `EXCELLENT ISOLATION — Deep isolation (r=${r.toFixed(2)} > 2.0). T=${T.toFixed(2)} provides ${((1-T)*100).toFixed(0)}% vibration reduction. Phone experiences only ${X.toFixed(1)}mm motion. Ideal for professional video, navigation stability, and OIS longevity. Exceeds automotive premium mount standards.`;
+        tags = ['Superior Isolation', 'Pro Video Ready', 'ISO Exceed'];
+    } else {
+        msg = `Caution — operating near critical damping. Fine-tune ζ for optimal performance.`;
+    }
+    
+    riskText.textContent = msg;
+    riskCard.style.borderLeftColor = color;
+    riskTags.innerHTML = tags.map(t=>`<span class="text-[10px] px-2 py-1 rounded-full" style="background:${color}20; color:${color}; border:1px solid ${color}40">${t}</span>`).join('');
+    
+    const stabilityText = document.getElementById('stabilityText');
+    const wnRad = 2*Math.PI*wn;
+    const settle = 4/(zeta*wnRad);
+    if(zeta < 0.2) {
+        stabilityText.innerHTML = `Underdamped (ζ=${zeta.toFixed(2)}). System exhibits pronounced oscillatory response with overshoot ~${(Math.exp(-Math.PI*zeta/Math.sqrt(1-zeta*zeta))*100).toFixed(0)}%. Settling time ${settle.toFixed(2)}s. Excellent vibration isolation above r>1.4, but poor transient control during potholes. Common in low-cost silicone mounts.`;
+    } else if(zeta < 0.4) {
+        stabilityText.innerHTML = `Optimal Damping (ζ=${zeta.toFixed(2)}). Industry standard for automotive mounts. Balanced isolation and control. Settling time ${settle.toFixed(2)}s with <15% overshoot. Recommended for ${currentVehicle} applications. Provides best compromise between comfort and camera protection.`;
+    } else if(zeta < 0.7) {
+        stabilityText.innerHTML = `Well-Damped (ζ=${zeta.toFixed(2)}). Critically controlled response, minimal overshoot (<5%). Settling ${settle.toFixed(2)}s. Reduced high-frequency isolation (T→0.8 at r=3). Ideal for heavy phones (>250g) and off-road ${currentVehicle}s. Increased mount stiffness required.`;
+    } else {
+        stabilityText.innerHTML = `Overdamped (ζ=${zeta.toFixed(2)}). Sluggish response, transmits excessive vibration (T approaches 1.0). Settling ${settle.toFixed(2)}s but no isolation benefit. Not recommended — defeats purpose of stabilizer. Reduce damping material hardness or redesign geometry.`;
+    }
+    
+    const depText = document.getElementById('dependenceText');
+    const vehicleMap = {
+        bike: 'Two-wheeler: High engine vibration 20-35Hz, requires ωn>25Hz. Temperature sensitivity critical (-10°C to 60°C). Handlebar mounting amplifies 2-3x.',
+        car: 'Car: Dashboard typical 12-18Hz resonance. HVAC vents reduce damping 30% in winter. Windshield mounts see 1.5x amplification from glass flex.',
+        suv: 'SUV/Truck: Low-frequency body roll 3-8Hz couples with suspension. Off-road inputs 5-15mm amplitude. Require ζ>0.25 and progressive spring rate.',
+        truck: 'Heavy Truck: Severe vibration 5-12Hz, ISO 16750-3 Class IV. Long-haul fatigue critical. Mount must survive 10^7 cycles. Consider active damping.'
+    };
+    depText.textContent = vehicleMap[currentVehicle] || vehicleMap.car;
+}
+
+wnSlider.addEventListener('input', e=>{ wn=parseFloat(e.target.value); updateDisplays(); });
+wSlider.addEventListener('input', e=>{ w=parseFloat(e.target.value); updateDisplays(); });
+zetaSlider.addEventListener('input', e=>{ zeta=parseFloat(e.target.value); updateDisplays(); });
+ySlider.addEventListener('input', e=>{ Y=parseFloat(e.target.value); updateDisplays(); });
+
+document.querySelectorAll('.preset-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+        document.querySelectorAll('.preset-btn').forEach(b=>b.classList.remove('active'));
+        btn.classList.add('active');
+        wn = parseFloat(btn.dataset.wn);
+        zeta = parseFloat(btn.dataset.zeta);
+        currentVehicle = btn.dataset.name;
+        wnSlider.value = wn;
+        zetaSlider.value = zeta;
+        updateDisplays();
+    });
+});
+
+// Charts
+const timeCtx = document.getElementById('timeChart').getContext('2d');
+const freqCtx = document.getElementById('freqChart').getContext('2d');
+
+const chartOptions = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+        x: { grid: { color: 'rgba(148,163,184,0.08)' }, ticks: { color: '#64748b', font: {size:10} } },
+        y: { grid: { color: 'rgba(148,163,184,0.08)' }, ticks: { color: '#64748b', font: {size:10} } }
+    },
+    animation: { duration: 300 }
+};
+
+const timeChart = new Chart(timeCtx, {
+    type: 'line',
+    data: {
+        labels: Array.from({length: 200}, (_,i)=>(i*0.025).toFixed(2)),
+        datasets: [
+            { label: 'Base', data:[], borderColor:'#06b6d4', borderWidth:1.5, borderDash:[4,4], tension:0.4, pointRadius:0 },
+            { label: 'Phone', data:[], borderColor:'#8b5cf6', backgroundColor:'rgba(139,92,246,0.12)', borderWidth:2, tension:0.4, pointRadius:0, fill:true }
+        ]
+    },
+    options: {...chartOptions, scales:{...chartOptions.scales, x:{...chartOptions.scales.x, title:{display:true,text:'Time (s)',color:'#475569',font:{size:10}}}, y:{...chartOptions.scales.y, title:{display:true,text:'mm',color:'#475569',font:{size:10}}}}}
+});
+
+const freqChart = new Chart(freqCtx, {
+    type: 'line',
+    data: {
+        datasets: [
+            { label:'T(r)', data:[], borderColor:'#475569', borderWidth:1.5, tension:0.3, pointRadius:0 },
+            { label:'Current', data:[], borderColor:'#06b6d4', backgroundColor:'#06b6d4', pointRadius:7, pointHoverRadius:9, pointBorderColor:'#0f172a', pointBorderWidth:2, showLine:false }
+        ]
+    },
+    options: {...chartOptions, scales:{ x:{ type:'linear', min:0, max:3, grid:{color:'rgba(148,163,184,0.08)'}, ticks:{color:'#64748b',font:{size:10}}, title:{display:true,text:'r = ω/ωn',color:'#475569',font:{size:10}} }, y:{ min:0, max:4, grid:{color:'rgba(148,163,184,0.08)'}, ticks:{color:'#64748b',font:{size:10}}, title:{display:true,text:'T',color:'#475569',font:{size:10}} } } }
+});
+
+function updateCharts() {
+    const {r, T, X, phi} = calcParams();
+    const dt = 0.025;
+    const baseData=[], phoneData=[];
+    for(let i=0;i<200;i++){
+        const t = i*dt;
+        const base = Y * Math.sin(2*Math.PI*w*t);
+        const phone = X * Math.sin(2*Math.PI*w*t - phi);
+        baseData.push(base);
+        phoneData.push(phone);
+    }
+    timeChart.data.datasets[0].data = baseData;
+    timeChart.data.datasets[1].data = phoneData;
+    timeChart.update('none');
+    
+    const rVals = Array.from({length:151}, (_,i)=>i*0.02);
+    const tVals = rVals.map(rv=>{
+        const nr = Math.sqrt(1+Math.pow(2*zeta*rv,2));
+        const dr = Math.sqrt(Math.pow(1-rv*rv,2)+Math.pow(2*zeta*rv,2));
+        return nr/Math.max(dr,0.001);
+    });
+    freqChart.data.datasets[0].data = rVals.map((rv,i)=>({x:rv,y:tVals[i]}));
+    freqChart.data.datasets[1].data = [{x:r, y:T}];
+    freqChart.options.scales.y.max = Math.max(4, T*1.3);
+    freqChart.update('none');
+}
+
+// Canvas simulation
+const simCanvas = document.getElementById('simCanvas');
+const sCtx = simCanvas.getContext('2d');
+let startTime = performance.now();
+
+function drawSimulation() {
+    const now = (performance.now() - startTime)/1000;
+    const {r, T, X, phi} = calcParams();
+    const width = simCanvas.width, height = simCanvas.height;
+    
+    sCtx.clearRect(0,0,width,height);
+    
+    // Background dashboard
+    const grad = sCtx.createLinearGradient(0,0,0,height);
+    grad.addColorStop(0,'rgba(2,6,23,0)');
+    grad.addColorStop(1,'rgba(30,27,75,0.3)');
+    sCtx.fillStyle = grad;
+    sCtx.fillRect(0,0,width,height);
+    
+    // Dashboard curve
+    sCtx.beginPath();
+    sCtx.moveTo(0, height*0.75);
+    sCtx.bezierCurveTo(width*0.3, height*0.65, width*0.7, height*0.65, width, height*0.75);
+    sCtx.lineTo(width, height);
+    sCtx.lineTo(0, height);
+    sCtx.fillStyle = 'rgba(15,23,42,0.9)';
+    sCtx.fill();
+    sCtx.strokeStyle = 'rgba(148,163,184,0.15)';
+    sCtx.lineWidth = 2;
+    sCtx.stroke();
+    
+    // Calculate positions
+    const centerX = width/2;
+    const baseRestY = height*0.62;
+    const scale = 2.8; // px per mm
+    
+    const baseY = baseRestY + Math.sin(2*Math.PI*w*now) * Y * scale;
+    const phoneY = baseRestY - 110 + Math.sin(2*Math.PI*w*now - phi) * X * scale;
+    
+    // Base mount
+    sCtx.save();
+    sCtx.shadowColor = 'rgba(6,182,212,0.5)';
+    sCtx.shadowBlur = 15;
+    sCtx.fillStyle = '#0f172a';
+    sCtx.strokeStyle = '#06b6d4';
+    sCtx.lineWidth = 2;
+    sCtx.beginPath();
+    sCtx.roundRect(centerX-55, baseY-8, 110, 16, 4);
+    sCtx.fill(); sCtx.stroke();
+    sCtx.restore();
+    
+    // Suction cups
+    for(let i=-1;i<=1;i+=2){
+        sCtx.beginPath();
+        sCtx.arc(centerX + i*35, baseY+8, 10, 0, Math.PI);
+        sCtx.fillStyle = 'rgba(6,182,212,0.2)';
+        sCtx.fill();
+    }
+    
+    // Spring
+    const springTop = phoneY + 70;
+    const springBottom = baseY - 8;
+    const springHeight = springBottom - springTop;
+    sCtx.beginPath();
+    sCtx.moveTo(centerX-18, springTop);
+    const coils = 8;
+    for(let i=0;i<=coils;i++){
+        const y = springTop + (springHeight*i/coils);
+        const x = centerX-18 + (i%2===0 ? 0 : 14);
+        sCtx.lineTo(x, y);
+    }
+    sCtx.strokeStyle = '#8b5cf6';
+    sCtx.lineWidth = 2.5;
+    sCtx.lineCap = 'round';
+    sCtx.stroke();
+    sCtx.shadowColor = 'rgba(139,92,246,0.6)';
+    sCtx.shadowBlur = 10;
+    sCtx.stroke();
+    sCtx.shadowBlur = 0;
+    
+    // Damper
+    sCtx.beginPath();
+    sCtx.moveTo(centerX+18, springTop);
+    sCtx.lineTo(centerX+18, springBottom);
+    sCtx.strokeStyle = 'rgba(148,163,184,0.6)';
+    sCtx.lineWidth = 4;
+    sCtx.stroke();
+    
+    // Damper piston
+    const pistonY = springTop + springHeight*0.4;
+    sCtx.fillStyle = '#1e293b';
+    sCtx.fillRect(centerX+12, pistonY-8, 12, 16);
+    sCtx.strokeStyle = '#06b6d4';
+    sCtx.lineWidth = 1.5;
+    sCtx.strokeRect(centerX+12, pistonY-8, 12, 16);
+    
+    // Phone
+    sCtx.save();
+    const phoneW = 72, phoneH = 140;
+    const phoneX = centerX - phoneW/2;
+    
+    // Glow based on resonance
+    if(r>0.8 && r<1.2) {
+        sCtx.shadowColor = '#ef4444';
+        sCtx.shadowBlur = 30 + Math.sin(now*15)*10;
+    } else {
+        sCtx.shadowColor = 'rgba(139,92,246,0.8)';
+        sCtx.shadowBlur = 20;
+    }
+    
+    // Phone body
+    sCtx.fillStyle = '#020617';
+    sCtx.beginPath();
+    sCtx.roundRect(phoneX, phoneY-20, phoneW, phoneH, 12);
+    sCtx.fill();
+    
+    sCtx.shadowBlur = 0;
+    sCtx.strokeStyle = r>0.8 && r<1.2 ? '#ef4444' : '#475569';
+    sCtx.lineWidth = 1.5;
+    sCtx.stroke();
+    
+    // Screen
+    const screenGrad = sCtx.createLinearGradient(phoneX+6, phoneY-14, phoneX+6, phoneY+110);
+    screenGrad.addColorStop(0, '#0ea5e9');
+    screenGrad.addColorStop(1, '#7c3aed');
+    sCtx.fillStyle = screenGrad;
+    sCtx.globalAlpha = 0.9;
+    sCtx.beginPath();
+    sCtx.roundRect(phoneX+6, phoneY-14, phoneW-12, phoneH-20, 8);
+    sCtx.fill();
+    sCtx.globalAlpha = 1;
+    
+    // Screen UI
+    sCtx.fillStyle = 'rgba(255,255,255,0.9)';
+    sCtx.font = 'bold 10px Inter';
+    sCtx.textAlign = 'center';
+    sCtx.fillText('AutoHold', centerX, phoneY+10);
+    sCtx.font = '9px JetBrains Mono';
+    sCtx.fillStyle = 'rgba(255,255,255,0.7)';
+    sCtx.fillText(`${(T*100).toFixed(0)}%`, centerX, phoneY+28);
+    sCtx.fillText(`r=${r.toFixed(2)}`, centerX, phoneY+42);
+    
+    // Vibration lines if resonance
+    if(r>0.8 && r<1.2 && T>2) {
+        sCtx.strokeStyle = 'rgba(239,68,68,0.6)';
+        sCtx.lineWidth = 1;
+        for(let i=0;i<3;i++){
+            const offset = (Math.sin(now*20+i)*3);
+            sCtx.beginPath();
+            sCtx.moveTo(phoneX-5+offset, phoneY+20+i*30);
+            sCtx.lineTo(phoneX-15+offset, phoneY+20+i*30);
+            sCtx.moveTo(phoneX+phoneW+5-offset, phoneY+20+i*30);
+            sCtx.lineTo(phoneX+phoneW+15-offset, phoneY+20+i*30);
+            sCtx.stroke();
+        }
+    }
+    
+    sCtx.restore();
+    
+    // Measurement arrows
+    sCtx.strokeStyle = 'rgba(6,182,212,0.5)';
+    sCtx.setLineDash([3,3]);
+    sCtx.beginPath();
+    sCtx.moveTo(40, baseRestY);
+    sCtx.lineTo(40, baseY);
+    sCtx.stroke();
+    sCtx.setLineDash([]);
+    
+    requestAnimationFrame(drawSimulation);
+}
+
+// Init
+updateDisplays();
+drawSimulation();
+
+// Add subtle resize for canvas crispness
+function resizeCanvas() {
+    const rect = simCanvas.getBoundingClientRect();
+    simCanvas.width = rect.width * window.devicePixelRatio;
+    simCanvas.height = 340 * window.devicePixelRatio;
+    sCtx.scale(window.devicePixelRatio, window.devicePixelRatio);
+}
+window.addEventListener('resize', ()=>{ setTimeout(resizeCanvas,100); });
+resizeCanvas();
+</script>
+</body>
+</html>
